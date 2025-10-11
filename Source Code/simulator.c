@@ -357,9 +357,15 @@ void TickPixels()
     if ((modKeys) != ((void *)0))
         (modKeys) = ((void *)0);
 
+    Generator *inverter, *tmpInverter;
+    HASH_ITER(hh, postGens, inverter, tmpInverter)
+    {
+        ExecuteGeneratorBehaviour(*inverter);
+    }
+
     Generator *gen, *tmpGen;
     HASH_ITER(hh, generators, gen, tmpGen)
-    {     
+    {
         ExecuteGeneratorBehaviour(*gen);
     }
 
@@ -378,12 +384,6 @@ void TickPixels()
     }
     if ((modifiers) != ((void *)0))
         (modifiers) = ((void *)0);
-
-    Generator *inverter, *tmpInverter;
-    HASH_ITER(hh, postGens, inverter, tmpInverter)
-    {
-        ExecuteGeneratorBehaviour(*inverter);
-    }
 }
 
 void DrawPixels()
@@ -394,7 +394,8 @@ void DrawPixels()
         mousePos.x = floorf(mousePos.x / pixelSize);
         mousePos.y = floorf(mousePos.y / pixelSize);
         int selectionWidth = abs(selectionEndX - selectionStartX) + 1;
-        int selectionHeight = abs(selectionEndY - selectionStartY) + 1;;
+        int selectionHeight = abs(selectionEndY - selectionStartY) + 1;
+        ;
 
         DrawRectangleLines(mousePos.x * pixelSize, mousePos.y * pixelSize, selectionWidth * pixelSize + 1, selectionHeight * pixelSize + 1, WHITE);
 
@@ -966,7 +967,7 @@ void HandleMenu()
             break;
 
         case 2:
-            //configMenu = true;
+            // configMenu = true;
             break;
 
         case 3:

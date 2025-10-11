@@ -45,25 +45,23 @@ void AddPixel(Position pos, PixelType type, Direction dir)
     }
 
     Generator *newGen = GetGenerator(pos, newPixel->type);
-    if (behaviours[type].isGen)
-    {
-        if (newGen == NULL)
-        {
-            newGen = (Generator *)malloc(sizeof *newGen);
-            newGen->key = pos;
-            if (type == WireInverter)
-                HASH_ADD(hh, postGens, key, sizeof(Position), newGen);
-            else
-                HASH_ADD(hh, generators, key, sizeof(Position), newGen);
-        }
-        newGen->type = type;
-    }
-    else if (newGen != NULL)
+    if (newGen != NULL)
     {
         if (newPixel->type == WireInverter)
             HASH_DEL(postGens, newGen);
         else
             HASH_DEL(generators, newGen);
+    }
+
+    if (behaviours[type].isGen)
+    {
+        newGen = (Generator *)malloc(sizeof *newGen);
+        newGen->key = pos;
+        if (type == WireInverter)
+            HASH_ADD(hh, postGens, key, sizeof(Position), newGen);
+        else
+            HASH_ADD(hh, generators, key, sizeof(Position), newGen);
+        newGen->type = type;
     }
 
     if (!behaviours[type].isMod)
@@ -191,6 +189,10 @@ void ExecuteGeneratorBehaviour(Generator gen)
     {
     case WireInverter:
         Pixel *inverter = GetPixel(gen.key);
+
+        if (inverter->extraRed + inverter->extraGreen + inverter->extraBlue != 0)
+            break;
+
         PixelBehaviourInverter(inverter, gen.key);
         break;
 
@@ -817,6 +819,47 @@ void PixelDrawWireInverseGate(Pixel pixel)
     }
 }
 
+void PixelDrawWireExclusiveGate(Pixel pixel)
+{
+    Color color = {pixel.red, pixel.green, pixel.blue, 255};
+    bool closed = false;
+
+    if (pixel.extraRed + pixel.extraGreen + pixel.extraBlue == 0)
+        closed = true;
+
+    Position rotatedPos = RotateDirection(right, pixel.dir);
+
+    int absX = abs(rotatedPos.x);
+    int absY = abs(rotatedPos.y);
+    int borderOffset = (int)floorf(pixelSize / 6.0f);
+
+    Rectangle newRect;
+    newRect.width = pixelSize + 2;
+    newRect.height = borderOffset + 1;
+    newRect.x = (pixel.key.x - screenPosX + 0.5f) * pixelSize;
+    newRect.y = (pixel.key.y - screenPosY + 0.5f) * pixelSize;
+
+    Vector2 rectOrigin;
+    rectOrigin.x = newRect.width / 2.0f;
+    rectOrigin.y = newRect.height / 2.0f;
+
+    if (!closed)
+    {
+        DrawRectanglePro(newRect, rectOrigin, 45, WHITE);
+        DrawRectanglePro(newRect, rectOrigin, -45, WHITE);
+    }
+
+    DrawRectangle((pixel.key.x - screenPosX) * pixelSize + borderOffset * absY, (pixel.key.y - screenPosY) * pixelSize + borderOffset * absX, pixelSize - absY * (borderOffset * 2 - 1), pixelSize - absX * (borderOffset * 2 - 1), WHITE);
+    DrawRectangle((pixel.key.x - screenPosX) * pixelSize + (borderOffset + 1) * absY, (pixel.key.y - screenPosY) * pixelSize + (borderOffset + 1) * absX, pixelSize - absY * (borderOffset * 2 + 1), pixelSize - absX * (borderOffset * 2 + 1), color);
+    PixelDrawTriangle(pixel.key, rotatedPos, WHITE);
+
+    if (closed)
+    {
+        DrawRectanglePro(newRect, rectOrigin, 45, WHITE);
+        DrawRectanglePro(newRect, rectOrigin, -45, WHITE);
+    }
+}
+
 void PixelDrawWireSubtractor(Pixel pixel)
 {
     Color color = {pixel.red, pixel.green, pixel.blue, 255};
@@ -941,9 +984,6 @@ void PixelBehaviourWire(Pixel *pixel, Position genPos)
         pixel->blue = min(255, pixel->blue + pixel->inpColor[i].b);
     }
 
-    if (pixel->red + pixel->green + pixel->blue == 0)
-        return;
-
     for (int out = 0; out < behaviour.outputCount; out++)
     {
         Position output = RotateDirection(behaviour.output[out], pixel->dir);
@@ -952,6 +992,7 @@ void PixelBehaviourWire(Pixel *pixel, Position genPos)
 
         if (otherPixel == NULL)
             continue;
+
         PixelBehaviour otherBehaviour = behaviours[otherPixel->type];
         if (otherBehaviour.inputCount <= 0)
             continue;
@@ -989,16 +1030,15 @@ void PixelBehaviourSplitter(Pixel *pixel, Position genPos)
     pixel->green /= behaviour.outputCount;
     pixel->blue /= behaviour.outputCount;
 
-    if (pixel->red + pixel->green + pixel->blue == 0)
-        return;
-
     for (int out = 0; out < behaviour.outputCount; out++)
     {
         Position output = RotateDirection(behaviour.output[out], pixel->dir);
         Position pos = {pixel->key.x + output.x, pixel->key.y + output.y, pixel->key.z + output.z};
         Pixel *otherPixel = GetPixel(pos);
+
         if (otherPixel == NULL)
             continue;
+
         PixelBehaviour otherBehaviour = behaviours[otherPixel->type];
         if (otherBehaviour.inputCount <= 0)
             continue;
@@ -1034,16 +1074,15 @@ void PixelBehaviourRGBSplitter(Pixel *pixel, Position genPos)
         pixel->blue = min(255, pixel->blue + pixel->inpColor[i].b);
     }
 
-    if (pixel->red + pixel->green + pixel->blue == 0)
-        return;
-
     for (int out = 0; out < behaviour.outputCount; out++)
     {
         Position output = RotateDirection(behaviour.output[out], pixel->dir);
         Position pos = {pixel->key.x + output.x, pixel->key.y + output.y, pixel->key.z + output.z};
         Pixel *otherPixel = GetPixel(pos);
+
         if (otherPixel == NULL)
             continue;
+
         PixelBehaviour otherBehaviour = behaviours[otherPixel->type];
         if (otherBehaviour.inputCount <= 0)
             continue;
@@ -1072,9 +1111,6 @@ void PixelBehaviourRGBSplitter(Pixel *pixel, Position genPos)
 
 void PixelBehaviourIntersection(Pixel *pixel, Position genPos)
 {
-    if (pixel->red + pixel->green + pixel->blue != 0 && pixel->extraRed + pixel->extraGreen + pixel->extraBlue != 0)
-        return;
-
     PixelBehaviour behaviour = behaviours[pixel->type];
     pixel->red = pixel->inpColor[1].r;
     pixel->green = pixel->inpColor[1].g;
@@ -1085,17 +1121,17 @@ void PixelBehaviourIntersection(Pixel *pixel, Position genPos)
 
     for (int out = 0; out < behaviour.outputCount; out++)
     {
-        if (out == 0 && pixel->red + pixel->blue + pixel->green == 0)
-            continue;
-        if (out == 1 && pixel->extraRed + pixel->extraGreen + pixel->extraBlue == 0)
-            continue;
-
         Position output = RotateDirection(behaviour.output[out], pixel->dir);
         Position pos = {pixel->key.x + output.x, pixel->key.y + output.y, pixel->key.z + output.z};
         Pixel *otherPixel = GetPixel(pos);
 
         if (otherPixel == NULL)
             continue;
+        if (out == 0 && pixel->red + pixel->green + pixel->blue == 0)
+            continue;
+        if (out == 1 && pixel->extraRed + pixel->extraGreen + pixel->extraBlue == 0)
+            continue;
+
         PixelBehaviour otherBehaviour = behaviours[otherPixel->type];
         if (otherBehaviour.inputCount <= 0)
             continue;
@@ -1132,7 +1168,7 @@ void PixelBehaviourGate(Pixel *pixel, Position genPos)
     pixel->extraGreen = min(255, pixel->inpColor[2].g + pixel->inpColor[3].g);
     pixel->extraBlue = min(255, pixel->inpColor[2].b + pixel->inpColor[3].b);
 
-    if (pixel->extraRed + pixel->extraGreen + pixel->extraBlue != 0 || pixel->red + pixel->green + pixel->blue == 0)
+    if (pixel->extraRed + pixel->extraGreen + pixel->extraBlue != 0)
         return;
 
     for (int out = 0; out < behaviour.outputCount; out++)
@@ -1143,6 +1179,7 @@ void PixelBehaviourGate(Pixel *pixel, Position genPos)
 
         if (otherPixel == NULL)
             continue;
+
         PixelBehaviour otherBehaviour = behaviours[otherPixel->type];
         if (otherBehaviour.inputCount <= 0)
             continue;
@@ -1175,7 +1212,7 @@ void PixelBehaviourInverseGate(Pixel *pixel, Position genPos)
     pixel->extraGreen = min(255, pixel->inpColor[2].g + pixel->inpColor[3].g);
     pixel->extraBlue = min(255, pixel->inpColor[2].b + pixel->inpColor[3].b);
 
-    if (pixel->extraRed + pixel->extraGreen + pixel->extraBlue + pixel->red + pixel->green + pixel->blue == 0)
+    if (pixel->extraRed + pixel->extraGreen + pixel->extraBlue == 0)
         return;
 
     for (int out = 0; out < behaviour.outputCount; out++)
@@ -1186,6 +1223,59 @@ void PixelBehaviourInverseGate(Pixel *pixel, Position genPos)
 
         if (otherPixel == NULL)
             continue;
+
+        PixelBehaviour otherBehaviour = behaviours[otherPixel->type];
+        if (otherBehaviour.inputCount <= 0)
+            continue;
+        for (int inp = 0; inp < otherBehaviour.inputCount; inp++)
+        {
+            Position input = RotateDirection(otherBehaviour.input[inp], otherPixel->dir);
+            if (output.x == -input.x && output.y == -input.y && output.z == -input.z)
+            {
+                int inpDir = PosToDir(otherBehaviour.input[inp]);
+                Color inpColor = {pixel->red, pixel->green, pixel->blue, 255};
+                otherPixel->inpColor[inpDir] = inpColor;
+
+                if (otherBehaviour.isMod)
+                    AddMod(otherPixel->key, genPos);
+                else
+                    ExecutePixelBehaviour(otherPixel, genPos);
+                break;
+            }
+        }
+    }
+}
+
+void PixelBehaviourExclusiveGate(Pixel *pixel, Position genPos)
+{
+    PixelBehaviour behaviour = behaviours[pixel->type];
+    pixel->red = pixel->inpColor[1].r;
+    pixel->green = pixel->inpColor[1].g;
+    pixel->blue = pixel->inpColor[1].b;
+
+    pixel->extraRed = 255;
+    pixel->extraGreen = 255;
+    pixel->extraBlue = 255;
+
+    int color2 = pixel->inpColor[2].r + pixel->inpColor[2].g + pixel->inpColor[2].b;
+    int color3 = pixel->inpColor[3].r + pixel->inpColor[3].g + pixel->inpColor[3].b;
+    if ((color2 != 0 && color3 != 0) || (color2 == 0 && color3 == 0))
+    {
+        pixel->extraRed = 0;
+        pixel->extraGreen = 0;
+        pixel->extraBlue = 0;
+        return;
+    }
+
+    for (int out = 0; out < behaviour.outputCount; out++)
+    {
+        Position output = RotateDirection(behaviour.output[out], pixel->dir);
+        Position pos = {pixel->key.x + output.x, pixel->key.y + output.y, pixel->key.z + output.z};
+        Pixel *otherPixel = GetPixel(pos);
+
+        if (otherPixel == NULL)
+            continue;
+
         PixelBehaviour otherBehaviour = behaviours[otherPixel->type];
         if (otherBehaviour.inputCount <= 0)
             continue;
@@ -1218,9 +1308,6 @@ void PixelBehaviourSubtractor(Pixel *pixel, Position genPos)
     pixel->green = max(0, pixel->inpColor[1].g - pixel->extraGreen);
     pixel->blue = max(0, pixel->inpColor[1].b - pixel->extraBlue);
 
-    if (pixel->red + pixel->green + pixel->blue == 0)
-        return;
-
     for (int out = 0; out < behaviour.outputCount; out++)
     {
         Position output = RotateDirection(behaviour.output[out], pixel->dir);
@@ -1229,6 +1316,7 @@ void PixelBehaviourSubtractor(Pixel *pixel, Position genPos)
 
         if (otherPixel == NULL)
             continue;
+
         PixelBehaviour otherBehaviour = behaviours[otherPixel->type];
         if (otherBehaviour.inputCount <= 0)
             continue;
@@ -1267,8 +1355,9 @@ void PixelBehaviourInverter(Pixel *pixel, Position genPos)
     pixel->green = 255 - pixel->green;
     pixel->blue = 255 - pixel->blue;
 
-    if (pixel->red + pixel->green + pixel->blue == 0)
-        return;
+    pixel->extraRed = 255;
+    pixel->extraGreen = 255;
+    pixel->extraBlue = 255;
 
     for (int out = 0; out < behaviour.outputCount; out++)
     {
@@ -1278,6 +1367,7 @@ void PixelBehaviourInverter(Pixel *pixel, Position genPos)
 
         if (otherPixel == NULL)
             continue;
+
         PixelBehaviour otherBehaviour = behaviours[otherPixel->type];
         if (otherBehaviour.inputCount <= 0)
             continue;
@@ -1313,16 +1403,15 @@ void PixelBehaviourEquals(Pixel *pixel, Position genPos)
         pixel->blue = pixel->inpColor[2].b;
     }
 
-    if (pixel->red + pixel->green + pixel->blue == 0)
-        return;
-
     for (int out = 0; out < behaviour.outputCount; out++)
     {
         Position output = RotateDirection(behaviour.output[out], pixel->dir);
         Position pos = {pixel->key.x + output.x, pixel->key.y + output.y, pixel->key.z + output.z};
         Pixel *otherPixel = GetPixel(pos);
+
         if (otherPixel == NULL)
             continue;
+
         PixelBehaviour otherBehaviour = behaviours[otherPixel->type];
         if (otherBehaviour.inputCount <= 0)
             continue;
@@ -1707,6 +1796,18 @@ void InitBehaviours()
     wireInverseGateBehaviour->isMod = true;
     wireInverseGateBehaviour->draw = PixelDrawWireInverseGate;
     wireInverseGateBehaviour->behaviour = PixelBehaviourInverseGate;
+
+    PixelBehaviour *wireExclusiveGateBehaviour = &behaviours[WireExclusiveGate];
+    wireExclusiveGateBehaviour->input[0] = left;
+    wireExclusiveGateBehaviour->input[1] = down;
+    wireExclusiveGateBehaviour->input[2] = up;
+    wireExclusiveGateBehaviour->output[0] = right;
+    wireExclusiveGateBehaviour->inputCount = 3;
+    wireExclusiveGateBehaviour->outputCount = 1;
+    wireExclusiveGateBehaviour->isGen = false;
+    wireExclusiveGateBehaviour->isMod = true;
+    wireExclusiveGateBehaviour->draw = PixelDrawWireExclusiveGate;
+    wireExclusiveGateBehaviour->behaviour = PixelBehaviourExclusiveGate;
 
     PixelBehaviour *wireSubtractorBehaviour = &behaviours[WireSubtractor];
     wireSubtractorBehaviour->input[0] = left;

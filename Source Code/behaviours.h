@@ -32,6 +32,7 @@ typedef enum
     WireBackwardReciever,
     WireGate,
     WireInverseGate,
+    WireExclusiveGate,
     WireSubtractor,
     WireInverter,
     WireEquals,
